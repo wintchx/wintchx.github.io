@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; media-src 'self' blob:; font-src 'self'; connect-src 'self'; style-src 'sha256-+RoTuMapgJrwWjTnFFwWIvjfJDAgNMQA56Ur+cNGlvI=' 'sha256-vJ6t+j21Z0BXzSYABbPuXIIcSHzk29cWbXY5ZNiqeVA='; script-src 'sha256-9eJb8DmFwMg5mtbLBJuRf5TmCIYN9ggJwKfbdXWtDAk='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; media-src 'self' blob:; font-src 'self'; connect-src 'self'; style-src 'sha256-+RoTuMapgJrwWjTnFFwWIvjfJDAgNMQA56Ur+cNGlvI=' 'sha256-vJ6t+j21Z0BXzSYABbPuXIIcSHzk29cWbXY5ZNiqeVA='; script-src 'sha256-GW/ePbGsNxHtudRpjdYggfBubbTfvBmi0ZABw3kzeYg='; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Juan López Osornio · Fotografía y video en Ushuaia</title>
 <meta name="description" content="Fotografía y video para marcas, locales y eventos en Ushuaia, Tierra del Fuego. Trabajos, videoclips y galería de Juan López Osornio.">
@@ -10,6 +10,7 @@
 <meta property="og:title" content="Juan López Osornio · Fotografía y video en Ushuaia"><meta property="og:description" content="Fotografía y video para marcas, locales y eventos en Ushuaia, Tierra del Fuego. Trabajos, videoclips y galería de Juan López Osornio.">
 <meta property="og:image" content="https://wintchx.github.io/vista-previa.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image"><meta property="og:url" content="https://wintchx.github.io/"><link rel="canonical" href="https://wintchx.github.io/">
+<link rel="preload" href="media/1e480223b1edb70936c547fcd9a28b23.webp" as="image" fetchpriority="high">
 <link rel="preload" href="fuentes/bebas-neue.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fuentes/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <style>:root{color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}img{max-width:100%}</style>
@@ -254,6 +255,7 @@ const STATE = JSON.parse(document.getElementById("state").textContent);
 const HL_DEFAULT = 6;
 const IG = "https://www.instagram.com/jlopezzzosornio/";
 
+const lbSettle = im => Promise.race([Promise.resolve(im.decode && im.decode()).catch(() => {}), new Promise(r => setTimeout(r, 250))]);
 const safeSrc = s => (typeof s === "string" && /^media\/[\w.-]+$/.test(s)) ? s : "";
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -318,7 +320,7 @@ function jump(id) {
   if (view !== "home") { go("home"); setTimeout(to, 120); } else to();
 }
 function heroSlides() {
-  const out = [{t: "img", src: safeSrc(STATE.hero.hs || STATE.hero.src)}];
+  const out = [{t: "img", src: safeSrc(STATE.hero.hs || STATE.hero.src), lo: safeSrc(STATE.hero.th)}];
   const vids = matchMedia("(prefers-reduced-motion: reduce)").matches || (navigator.connection && navigator.connection.saveData) ? [] : (STATE.heroVideos || []).map(safeSrc).filter(Boolean);
   if (!vids.length) {
     STATE.series.filter(s => groupOf(s) === "galeria").forEach(s => {
@@ -384,7 +386,7 @@ function renderHome(root) {
   const imgs = slides.map((it, k) => it.t === "vid" ? vEls[vi++ % 2]
     : it.t === "pair"
     ? h("div", {class: "hero-img hero-pair", "aria-hidden": "true"}, it.srcs.map(src => h("img", {"data-src": src, alt: "", decoding: "async"})))
-    : h("img", {class: "hero-img" + (k ? "" : " on"), src: k ? null : it.src, "data-src": it.src, alt: k ? "" : (STATE.hero.alt || ""), "aria-hidden": k ? "true" : null, fetchpriority: k ? null : "high", decoding: "async"}));
+    : h("img", {class: "hero-img" + (k ? "" : " on"), src: k ? null : (it.lo || it.src), "data-src": it.src, alt: k ? "" : (STATE.hero.alt || ""), "aria-hidden": k ? "true" : null, fetchpriority: k ? null : "high", decoding: "async"}));
 
   const moving = imgs.length > 1 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const pauseBtn = moving ? h("button", {type: "button", class: "hero-pause"}) : null;
@@ -519,7 +521,16 @@ function renderHome(root) {
     /* start fetching the next slides only once the cover photo is in, so the first video does not compete with it */
     const kick = () => { if (!imgs[0].isConnected || !running()) return; prime(1); const fv = imgs.findIndex(isVid); if (fv > 1) prime(fv); };
     const h0 = imgs[0];
-    if (h0.tagName === "IMG" && !h0.complete) { h0.addEventListener("load", () => setTimeout(kick, 600), {once: true}); h0.addEventListener("error", kick, {once: true}); }
+    /* carga progresiva */
+    const full0 = h0.tagName === "IMG" && slides[0].lo && h0.getAttribute("src") === slides[0].lo ? slides[0].src : null;
+    const fullIn = !full0 ? null : new Promise(res => {
+      const go = () => { const pre = new Image(); pre.fetchPriority = "high"; pre.decoding = "async";
+        pre.onload = () => lbSettle(pre).then(() => { if (h0.getAttribute("src") === slides[0].lo) h0.src = full0; res(); });
+        pre.onerror = res; pre.src = full0; };
+      if (h0.complete) go(); else { h0.addEventListener("load", go, {once: true}); h0.addEventListener("error", () => { h0.src = full0; res(); }, {once: true}); }
+    });
+    if (fullIn) fullIn.then(() => setTimeout(kick, 600));
+    else if (h0.tagName === "IMG" && !h0.complete) { h0.addEventListener("load", () => setTimeout(kick, 600), {once: true}); h0.addEventListener("error", kick, {once: true}); }
     else setTimeout(kick, 600);
     /* the cover photo gets its 5 s from the moment it is visible */
     if (h0.tagName === "IMG" && !h0.complete) {
@@ -672,9 +683,24 @@ document.querySelector(".brand").addEventListener("click", e => { e.preventDefau
 /* ---------- lightbox ---------- */
 const dlg = document.getElementById("lightbox"), lbImg = document.getElementById("lb-img"), lbCap = document.getElementById("lb-cap");
 let cur = 0;
+const lbHave = new Set(), lbPre = new Map();
+const lbFetch = src => {
+  if (!src || lbHave.has(src)) return Promise.resolve();
+  if (!lbPre.has(src)) lbPre.set(src, new Promise(res => { const im = new Image(); im.decoding = "async";
+    im.onload = () => lbSettle(im).then(() => { lbHave.add(src); lbPre.delete(src); res(); });
+    im.onerror = () => { lbPre.delete(src); res(); }; im.src = src; }));
+  return lbPre.get(src);
+};
 function show(i) {
   cur = (i + flat.length) % flat.length; const {p, s} = flat[cur];
-  lbImg.src = safeSrc(p.src); lbImg.alt = p.alt || "";
+  /* carga progresiva */
+  const full = safeSrc(p.src), lo = safeSrc(p.th), me = cur;
+  const near = () => { if (me !== cur) return; [1, -1].forEach(d => lbFetch(safeSrc(flat[(me + d + flat.length) % flat.length].p.src))); };
+  lbImg.dataset.want = full;
+  if (p.w && p.h) { lbImg.width = p.w; lbImg.height = p.h; } else { lbImg.removeAttribute("width"); lbImg.removeAttribute("height"); }
+  if (lo && lo !== full && !lbHave.has(full)) { lbImg.src = lo; lbFetch(full).then(() => { if (lbImg.dataset.want === full) lbImg.src = full; near(); }); }
+  else { lbImg.src = full; near(); }
+  lbImg.alt = p.alt || "";
   lbCap.textContent = (groupOf(s) === "trabajos" ? "" : s.title + "  ·  ") + pad(cur + 1) + " / " + pad(flat.length);
 }
 function openLb(i) { show(i); if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", ""); }
